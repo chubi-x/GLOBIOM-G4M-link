@@ -3,54 +3,45 @@ from pathlib import Path
 from accli import WKubeTask
 
 ROOT = Path(__file__).resolve().parent
+PIPELINE_ROOT = "/mnt/wdrv/jobstore/20261203/399c03b7-2da2-4de5-8d4a-634453e12d8f"
+# Reuse completed GLOBIOM + Initial postproc outputs under /mnt/wdrv/link-runs/<id>.
+# Set to "" for a fresh full run starting from globiom.
+REUSE_ROOT_JOB_ID = "22824"
 
 # Dispatch values. custom.R is not parsed. Jobs receive these in the environment.
-SCENARIOS = (24,)
+SCENARIOS = (24, 25, 26)
 N_REGIONS = 59
-RESTART_FILE = "a4_r1.g00"
+RESTART_FILE = "a4_20260901.g00"
 G4M_EXE = "g4m_global_SSP2_FAOFRA2015_UKBEIS2021_v11_1_NI_YWprotIpol.exe"
 
 GAMS_STACK = "GAMS52_5__R4_6"
 WINE_STACK = "WINE64__CONSOLE"
 
-# job_folder is the link root, so the skill filters are prefixed with GLOBIOM/.
-# include puts the restart back. A missing restart is not replaced.
-EXCLUDE = ",".join(
-    [
-        "R/environment/*",
-        "*.gdx",
-        "*.g00",
-        "GLOBIOM/Data/*",
-        "GLOBIOM/Model/t/*",
-        "GLOBIOM/Model/gdx/*",
-        "DownScale/renv/*",
-        "DownScale/gdx/*",
-        "DownScale/prior_module/*",
-        ".venv/*",
-        ".svn/*",
-        ".git/*",
-        "wkube.py",
-    ]
-)
-INCLUDE = ",".join(
-    [
-        f"GLOBIOM/Model/t/{RESTART_FILE}",
-        "GLOBIOM/Model/finaldata/scenarios/*",
-        "GLOBIOM/Model/finaldata/Water/*",
-        "GLOBIOM/Model/finaldata/Scenarios",
-        "GLOBIOM/Model/finaldata/Scenarios/*",
-        "GLOBIOM/Model/finaldata/data_MESSAGE_feedbackinput_based_on_SSPmatrix20Oct2025.gdx",
-        "GLOBIOM/Data_Scen/SSPs/output/data_SSPV3_full.gdx",
-        "GLOBIOM/Data/LiveFAO_new/TLUcoefficients1_New.gms",
-    ]
-)
+# The filtered model tree is over the 1 GB job-folder limit, so the solve reads
+# the project-space copy. The image build runs before /mnt/wdrv exists, so the
+# job folder keeps only the license and the R package install.
+GAMS_EXCLUDE = "*"
+GAMS_INCLUDE = "init.R,GLOBIOM/gamslice.txt,GLOBIOM/Model/cplex.opt"
+# The Wine image does not run init.R. That script installs R packages with apt.
+WINE_EXCLUDE = "*"
+WINE_INCLUDE = "GLOBIOM/gamslice.txt"
 
 SCENARIO_LIST = ",".join(str(nsim) for nsim in SCENARIOS)
 DOWN_IDS = range(len(SCENARIOS) * N_REGIONS)
 
 
 def run_r(script: str) -> str:
-    return "\n".join(["set -eu", "cd /code", f"Rscript R/accelerator/{script}"])
+    lines = ["set -eu"]
+    if REUSE_ROOT_JOB_ID:
+        lines.append(f'export ROOT_JOB_ID="{REUSE_ROOT_JOB_ID}"')
+    lines.extend(
+        [
+            f'export PIPELINE_ROOT="{PIPELINE_ROOT}"',
+            f'cd "{PIPELINE_ROOT}"',
+            f"Rscript R/accelerator/{script}",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def base_conf() -> dict:
@@ -68,8 +59,8 @@ def gams_task(
     return WKubeTask(
         name=name,
         job_folder=str(ROOT),
-        exclude=EXCLUDE,
-        include=INCLUDE,
+        exclude=GAMS_EXCLUDE,
+        include=GAMS_INCLUDE,
         base_stack=GAMS_STACK,
         command=run_r(script),
         required_cores=1,
@@ -83,19 +74,22 @@ def gams_task(
 
 
 def wine_task(name: str, slot: str) -> WKubeTask:
-    command = "\n".join(
+    lines = ["set -eu"]
+    if REUSE_ROOT_JOB_ID:
+        lines.append(f'export ROOT_JOB_ID="{REUSE_ROOT_JOB_ID}"')
+    lines.extend(
         [
-            "set -eu",
             'if [ -z "$ROOT_JOB_ID" ]; then echo "ROOT_JOB_ID is not set" >&2; exit 1; fi',
-            f'test -f "/code/G4M/{G4M_EXE}"',
+            f'test -f "{PIPELINE_ROOT}/G4M/{G4M_EXE}"',
             f'bash "/mnt/wdrv/link-runs/$ROOT_JOB_ID/g4m-cmd/{slot}/wine.sh"',
         ]
     )
+    command = "\n".join(lines)
     return WKubeTask(
         name=name,
         job_folder=str(ROOT),
-        exclude=EXCLUDE,
-        include=INCLUDE,
+        exclude=WINE_EXCLUDE,
+        include=WINE_INCLUDE,
         base_stack=WINE_STACK,
         command=command,
         required_cores=1,
