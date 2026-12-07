@@ -2,7 +2,9 @@
 # wkube.py passes the dispatch values. custom.R supplies the rest.
 
 prepare_local_workspace <- function(src_root, work_root = "/tmp/work") {
-  if (!startsWith(src_root, "/mnt/wdrv")) return(src_root)
+  if (!startsWith(src_root, "/mnt/wdrv")) {
+    return(src_root)
+  }
   if (dir.exists(work_root) && file.exists(file.path(work_root, ".workspace_ready"))) {
     return(work_root)
   }
@@ -74,7 +76,7 @@ prepare_local_workspace <- function(src_root, work_root = "/tmp/work") {
     target_path <- file.path(biodiv_dir, target)
     lnk <- Sys.readlink(alias_path)
     if ((file.exists(target_path) || dir.exists(target_path)) &&
-        !file.exists(alias_path) && !dir.exists(alias_path) && (is.na(lnk) || !nzchar(lnk))) {
+      !file.exists(alias_path) && !dir.exists(alias_path) && (is.na(lnk) || !nzchar(lnk))) {
       file.symlink(target, alias_path)
     }
   }
@@ -83,7 +85,6 @@ prepare_local_workspace <- function(src_root, work_root = "/tmp/work") {
 }
 
 load_run_config <- function() {
-  suppressPackageStartupMessages(library(stringr))
   # The model tree is on the project space. /code holds the image build and the license.
   root <- Sys.getenv("PIPELINE_ROOT", "")
   if (!nzchar(root)) root <- "/code"
@@ -145,27 +146,27 @@ use_project_gams_license <- function() {
     paste0('echo "gams wrapper: adding license=', license, '" >&2'),
     'if [ "$#" -eq 0 ]; then',
     paste0('  exec "', real, '" license=', license),
-    'fi',
+    "fi",
     'first="$1"',
-    'shift',
-    'has_o=0',
-    'has_scr=0',
+    "shift",
+    "has_o=0",
+    "has_scr=0",
     'for arg in "$@"; do',
     '  case "$arg" in',
-    '    o=*|O=*|output=*|OUTPUT=*) has_o=1 ;;',
-    '    scrdir=*|SCRDIR=*) has_scr=1 ;;',
-    '  esac',
-    'done',
+    "    o=*|O=*|output=*|OUTPUT=*) has_o=1 ;;",
+    "    scrdir=*|SCRDIR=*) has_scr=1 ;;",
+    "  esac",
+    "done",
     'extra=""',
     'if [ "$has_o" -eq 0 ]; then',
     '  base=$(basename "$first" .gms)',
     '  extra="$extra o=/tmp/${base}.lst"',
-    'fi',
+    "fi",
     'if [ "$has_scr" -eq 0 ]; then',
     '  scr="/tmp/gams-scr-$$"',
     '  mkdir -p "$scr"',
     '  extra="$extra scrdir=$scr"',
-    'fi',
+    "fi",
     paste0('exec "', real, '" "$first" license=', license, ' $extra "$@"')
   ), wrapper)
   Sys.chmod(wrapper, "755")
@@ -174,8 +175,10 @@ use_project_gams_license <- function() {
   parts <- strsplit(Sys.getenv("PATH"), ":", fixed = TRUE)[[1]]
   parts <- parts[parts != bin & nzchar(parts)]
   Sys.setenv(PATH = paste(c(bin, parts), collapse = ":"))
-  message("gams wrapper active: ", wrapper, " -> ", real, " license=", license,
-          " | which gams: ", Sys.which("gams"))
+  message(
+    "gams wrapper active: ", wrapper, " -> ", real, " license=", license,
+    " | which gams: ", Sys.which("gams")
+  )
   invisible(wrapper)
 }
 
